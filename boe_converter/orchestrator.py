@@ -311,10 +311,14 @@ class ConversionOrchestrator:
         column ``G``) and overrides the description with the invoice's
         ``DESCRIPTION OF GOODS`` (Excel column ``E`` / the stock name), which the
         user prefers over the terser BOE description when an invoice is supplied.
-        When the invoice merges a CTNS cell over several lines (a shared carton
-        group), the group's first line carries the count plus its ``carton_group``
-        so the Excel writer merges column G over the same rows and the total
-        counts the group once.
+        When the invoice states a different commercial unit for the same numeric
+        quantity (the BOE's generic customs ``NOS`` vs the supplier's ``ROLL``),
+        that invoice unit replaces the BOE unit for the Excel/Tally stock line;
+        a differing quantity is a value mismatch and keeps the BOE unit for
+        review. When the invoice merges a CTNS cell over several lines (a shared
+        carton group), the group's first line carries the count plus its
+        ``carton_group`` so the Excel writer merges column G over the same rows
+        and the total counts the group once.
         Lines absent from the invoice keep their BOE values. Any failure
         (unreadable invoice, unexpected layout) is swallowed and logged - the BOE
         conversion proceeds unchanged so an optional, malformed invoice never
@@ -354,6 +358,24 @@ class ConversionOrchestrator:
             # precedence over the BOE description (Excel column E / stock name).
             if detail.get("description") is not None:
                 changes["description"] = detail["description"]
+            # Use the invoice's commercial unit when it describes the same
+            # numeric quantity. The BOE UQC can be the customs generic NOS
+            # while the supplier sells the goods in ROLLs; the stock line must
+            # follow the invoice. A differing quantity is a real mismatch and
+            # keeps the BOE unit, so the red row is reviewed instead of silently
+            # relabelling it.
+            invoice_unit = detail.get("unit")
+            if invoice_unit is not None:
+                inv_qty = _detail_number(detail, "quantity")
+                boe_qty = _as_number(item.quantity)
+                if (
+                    inv_qty is not None
+                    and boe_qty is not None
+                    and math.isclose(
+                        boe_qty, inv_qty, rel_tol=1e-9, abs_tol=1e-6
+                    )
+                ):
+                    changes["unit"] = invoice_unit
             mismatched = self._invoice_value_mismatches(item, detail)
             if mismatched:
                 changes["invoice_mismatch"] = mismatched

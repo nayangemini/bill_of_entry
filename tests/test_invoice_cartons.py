@@ -87,19 +87,20 @@ def test_lineitem_cartons_defaults_to_missing():
 # ---------------------------------------------------------------------------
 class _StubInvoiceParser:
     def __init__(self, cartons=None, descriptions=None, unit_prices=None,
-                 quantities=None, amounts=None, carton_groups=None):
+                 quantities=None, amounts=None, carton_groups=None, units=None):
         self._cartons = dict(cartons or {})
         self._descriptions = dict(descriptions or {})
         self._unit_prices = dict(unit_prices or {})
         self._quantities = dict(quantities or {})
         self._amounts = dict(amounts or {})
         self._carton_groups = dict(carton_groups or {})
+        self._units = dict(units or {})
 
     def parse_line_details(self, doc):  # noqa: ANN001
         serials = (
             set(self._cartons) | set(self._descriptions) | set(self._unit_prices)
             | set(self._quantities) | set(self._amounts)
-            | set(self._carton_groups)
+            | set(self._carton_groups) | set(self._units)
         )
         return {
             s: {
@@ -109,6 +110,7 @@ class _StubInvoiceParser:
                 "quantity": self._quantities.get(s),
                 "amount": self._amounts.get(s),
                 "carton_group": self._carton_groups.get(s),
+                "unit": self._units.get(s),
             }
             for s in serials
         }
@@ -184,6 +186,35 @@ def test_attach_invoice_keeps_boe_description_when_invoice_has_none():
     by_serial = {li.item_serial: li for li in enriched.line_items}
     assert by_serial[1].description.parsed == "ONLY ONE"
     assert by_serial[2].description.parsed == "item 2"  # unchanged BOE description
+
+
+def test_attach_invoice_uses_commercial_unit_for_same_quantity():
+    """A BOE NOS line invoiced as ROLL keeps the invoice's stock unit.
+
+    Live INV 1299 item 11: the BOE declares 8 NOS, the invoice prints
+    8 ROLL. The numeric quantity agrees, so the difference is the unit label
+    and the invoice's commercial unit should reach Excel/Tally.
+    """
+    orch = ConversionOrchestrator(
+        invoice_parser=_StubInvoiceParser(
+            units={1: _num("ROLL")}, quantities={1: _num(10.0)}
+        )
+    )
+    enriched = orch._attach_cartons(_extracted(1), b"%PDF-fake")
+    assert enriched.line_items[0].unit.parsed == "ROLL"
+
+
+def test_attach_invoice_keeps_boe_unit_when_quantity_differs():
+    """A differing quantity is a real mismatch; do not relabel its unit."""
+    orch = ConversionOrchestrator(
+        invoice_parser=_StubInvoiceParser(
+            units={1: _num("ROLL")}, quantities={1: _num(5.0)}
+        )
+    )
+    enriched = orch._attach_cartons(_extracted(1), b"%PDF-fake")
+    item = enriched.line_items[0]
+    assert item.unit.parsed == "PCS"
+    assert item.invoice_mismatch == ("quantity",)
 
 
 def test_attach_invoice_keeps_boe_unit_price_when_invoice_has_price():
