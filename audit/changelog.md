@@ -4,6 +4,19 @@
 
 ---
 
+2026-12-08 - Fix hosted database initialization and identify the deployed release
+
+### Changes
+- Pass `None` for parameterless psycopg2 queries. Passing an empty tuple enabled
+  placeholder parsing on literal percent signs in the schema's SQL comments,
+  failing startup with `tuple index out of range` and disabling mapping/JSON.
+- Preserve normal bound parameters for queries that supply values.
+- Add database-free schema regression coverage and real PostgreSQL percent-query
+  coverage for all three execution helpers.
+- Show an app version so the hosted release can be verified after deployment.
+
+---
+
 2026-10-06 14:37:23 - Merged PR #3: invoice rows tolerate punctuated and merged unit tokens
 
 ### Changes

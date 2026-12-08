@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import os
 import uuid
+from contextlib import nullcontext
+from unittest.mock import Mock
 
 import pytest
 
@@ -77,6 +79,16 @@ def test_constructor_requires_dsn(monkeypatch):
         TallyStore()
 
 
+def test_schema_sql_with_percent_comments_is_not_parameter_bound(monkeypatch):
+    store = TallyStore(dsn="postgresql://unused")
+    cursor = Mock()
+    monkeypatch.setattr(store, "_cursor", lambda: nullcontext((None, cursor)))
+    store.init_schema()
+    sql, params = cursor.execute.call_args.args
+    assert "18.00%" in sql
+    assert params is None
+
+
 # ---------------------------------------------------------------------------
 # Integration tests (real Neon DB) — opt in via BOE_TEST_DATABASE_URL
 # ---------------------------------------------------------------------------
@@ -96,6 +108,19 @@ def store():
 @integration
 def test_ping_ok(store):
     store.ping()  # must not raise
+
+
+@integration
+def test_parameterless_queries_preserve_literal_percent_signs(store):
+    # Schema initialization also contains '%' in SQL comments. These statements
+    # exercise all three helpers with the real driver's placeholder parser.
+    store._exec("SELECT 1 -- ledger name: IGST Purchase @ 18.00 %")
+    assert store._query("SELECT '50%' AS label, 10 % 3 AS remainder") == [
+        {"label": "50%", "remainder": 1}
+    ]
+    assert store._exec_returning("SELECT '50%' AS label") == 1
+    value = "50% O'Reilly"
+    assert store._query("SELECT %s AS label", (value,)) == [{"label": value}]
 
 
 @integration

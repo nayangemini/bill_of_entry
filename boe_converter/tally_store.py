@@ -209,7 +209,10 @@ class TallyStore:
     def _exec(self, sql: str, params: tuple = ()) -> None:
         try:
             with self._cursor() as (_conn, cur):
-                cur.execute(sql, params)
+                # An empty tuple still enables psycopg2's percent-placeholder
+                # parser, including inside SQL comments. Parameterless schema
+                # SQL contains literal percent signs in ledger-name examples.
+                cur.execute(sql, params or None)
         except StoreError:
             raise
         except Exception as exc:
@@ -218,7 +221,7 @@ class TallyStore:
     def _query(self, sql: str, params: tuple = ()) -> list[dict]:
         try:
             with self._cursor(dict_rows=True) as (_conn, cur):
-                cur.execute(sql, params)
+                cur.execute(sql, params or None)
                 return list(cur.fetchall())
         except StoreError:
             raise
@@ -229,7 +232,7 @@ class TallyStore:
         """Execute a write and return the number of affected rows."""
         try:
             with self._cursor() as (_conn, cur):
-                cur.execute(sql, params)
+                cur.execute(sql, params or None)
                 return cur.rowcount
         except StoreError:
             raise
