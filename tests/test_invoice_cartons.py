@@ -651,7 +651,9 @@ def test_invoice_parser_reads_descriptions():
 )
 def test_conversion_with_invoice_populates_ctn_column():
     openpyxl = pytest.importorskip("openpyxl")
-    orch = ConversionOrchestrator()
+    # Match the Streamlit deployment budget for this large real PDF pair.
+    # The default 60-second deadline is covered by the budget-specific tests.
+    orch = ConversionOrchestrator(time_budget_seconds=600)
     boe = OLD_FORMAT_PDF.read_bytes()
     inv = INVOICE_PDF.read_bytes()
 

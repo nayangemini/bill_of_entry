@@ -15,6 +15,8 @@
 - Cover ROLL punctuation/price fusion, description words, missing quantities,
   and consistent units and amounts through Excel and both Tally export paths.
 - Update the displayed app version to 2026.12.09 for deployment verification.
+- Run the large real BOE/invoice integration case with the Streamlit app's
+  600-second budget; keep the default deadline and its dedicated tests intact.
 
 ---
 
