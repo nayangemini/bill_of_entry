@@ -4,6 +4,20 @@
 
 ---
 
+2026-12-09 - Review PR #5: recover ROLL cartons and preserve stock conversions
+
+### Changes
+- Recognize invoice ROLL rows, retain their carton counts, and use the commercial
+  unit when the invoice and BOE quantities agree.
+- Keep the BOE unit and highlight the row when a unit replacement would change
+  a dozens/gross/thousand factor, a weight conversion, or a tape piece override.
+- Require absolute quantity agreement even for large quantities.
+- Cover ROLL punctuation/price fusion, description words, missing quantities,
+  and consistent units and amounts through Excel and both Tally export paths.
+- Update the displayed app version to 2026.12.09 for deployment verification.
+
+---
+
 2026-12-08 - Fix hosted database initialization and identify the deployed release
 
 ### Changes

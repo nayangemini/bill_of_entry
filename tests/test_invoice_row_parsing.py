@@ -133,6 +133,21 @@ def test_roll_unit_row_is_parsed_and_its_unit_captured():
     assert entry["unit"].parsed == "ROLL"
 
 
+@pytest.mark.parametrize("token", ["roll", "ROLL.", "ROLL$0.5"])
+def test_roll_unit_survives_punctuation_and_price_fusion(token):
+    words = header() + row(120, 11, ["PET", "FILM"], [ctn("4", 120)], 8, token)
+    detail = InvoicePackingListParser().parse_line_details(_Doc(_Page(words)))[11]
+    assert detail["cartons"].parsed == 4
+    assert detail["quantity"].parsed == 8
+    assert detail["unit"].parsed == "ROLL"
+
+
+def test_unit_word_in_description_does_not_replace_the_commercial_unit():
+    words = header() + row(120, 1, ["ROLL", "HOLDER"], [ctn("4", 120)], 8, "PCS")
+    detail = InvoicePackingListParser().parse_line_details(_Doc(_Page(words)))[1]
+    assert detail["unit"].parsed == "PCS"
+
+
 def test_dotted_serial():
     page = header() + row(120, 1, ["SLIDERS"], [ctn("5", 120)], 10, "PCS", serial_text="1.")
     assert parse(page) == {1: (5, "SLIDERS")}

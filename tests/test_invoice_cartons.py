@@ -217,6 +217,86 @@ def test_attach_invoice_keeps_boe_unit_when_quantity_differs():
     assert item.invoice_mismatch == ("quantity",)
 
 
+def test_invoice_unit_is_not_used_without_a_readable_invoice_quantity():
+    orch = ConversionOrchestrator(invoice_parser=_StubInvoiceParser(units={1: _num("ROLL")}))
+    item = orch._attach_cartons(_extracted(1), b"%PDF-fake").line_items[0]
+    assert item.unit.parsed == "PCS"
+    assert not item.invoice_mismatch
+
+
+@pytest.mark.parametrize(
+    "boe_unit,invoice_unit,description,quantity",
+    [
+        ("MTS", "KGS", "SILICONE SEALANT", 1.024),
+        ("DOZ", "PCS", "KEYCHAIN", 10),
+        ("PCS", "DOZ", "KEYCHAIN", 10),
+        ("KGS", "ROLL", "WHITE TAPE (6500pc)", 272),
+        ("KGS", "ROLL", "PLASTIC FILM", 272),
+    ],
+)
+def test_invoice_unit_cannot_change_the_boe_stock_conversion(
+    boe_unit, invoice_unit, description, quantity
+):
+    from dataclasses import replace
+    from boe_converter.calculator import ValueCalculator
+    from boe_converter.tally_exporter import _booking_qty_unit
+
+    item = replace(
+        _line(1), unit=_num(boe_unit), quantity=_num(quantity),
+        description=_num(description),
+    )
+    extracted = replace(_extracted(1), line_items=[item])
+    orch = ConversionOrchestrator(invoice_parser=_StubInvoiceParser(
+        units={1: _num(invoice_unit)}, quantities={1: _num(quantity)},
+    ))
+    enriched = orch._attach_cartons(extracted, b"%PDF-fake")
+    assert enriched.line_items[0].unit == item.unit
+    assert enriched.line_items[0].invoice_mismatch == ("unit",)
+    calculator = ValueCalculator()
+    original = calculator.compute_line(item, 95.3)
+    updated = calculator.compute_line(enriched.line_items[0], 95.3)
+    assert _booking_qty_unit(updated) == _booking_qty_unit(original)
+    assert updated.land_cost_incl_gst == original.land_cost_incl_gst
+
+
+def test_invoice_unit_requires_absolute_quantity_agreement_even_at_large_quantities():
+    from dataclasses import replace
+
+    item = replace(_line(1), unit=_num("NOS"), quantity=_num(1_000_000_000))
+    orch = ConversionOrchestrator(invoice_parser=_StubInvoiceParser(
+        units={1: _num("ROLL")}, quantities={1: _num(1_000_000_000.5)},
+    ))
+    enriched = orch._attach_cartons(replace(_extracted(1), line_items=[item]), b"%PDF-fake")
+    assert enriched.line_items[0].unit == item.unit
+    assert enriched.line_items[0].invoice_mismatch == ("quantity",)
+
+
+def test_invoice_roll_unit_is_consistent_in_excel_and_tally():
+    from dataclasses import replace
+    from boe_converter.calculator import ValueCalculator
+    from boe_converter.excel_reader import read_workbook
+    from boe_converter.tally_exporter import TallyExporter
+    from tests.test_tally_export import make_doc
+    from tests.test_stock_quantity import _stock_entries
+
+    item = replace(_line(11), unit=_num("NOS"), quantity=_num(8))
+    orch = ConversionOrchestrator(invoice_parser=_StubInvoiceParser(
+        units={11: _num("ROLL")}, quantities={11: _num(8)}, cartons={11: _num(4)},
+    ))
+    enriched = orch._attach_cartons(replace(_extracted(1), line_items=[item]), b"%PDF-fake")
+    line = ValueCalculator().compute_line(enriched.line_items[0], 95.3)
+    doc = make_doc([line])
+    xlsx = ExcelGenerator(use_formulas=False).generate(doc, ReviewFlagSet())
+    import openpyxl
+    worksheet = openpyxl.load_workbook(io.BytesIO(xlsx))["Sheet1"]
+    assert (worksheet["G13"].value, worksheet["H13"].value, worksheet["I13"].value) == (4, 8, "ROLL")
+    for source in (doc, read_workbook(xlsx)):
+        entry = _stock_entries(TallyExporter().build(source, 95.3))[0]
+        assert entry["actualqty"] == " 8.00 ROLL"
+        assert entry["rate"].endswith("/ROLL")
+        assert abs(float(entry["amount"])) == pytest.approx(line.land_cost_excl_gst, abs=0.005)
+
+
 def test_attach_invoice_keeps_boe_unit_price_when_invoice_has_price():
     """Unit Price in USD is sourced from the BOE, never the optional invoice."""
     orch = ConversionOrchestrator(
